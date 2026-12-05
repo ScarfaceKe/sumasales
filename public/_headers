@@ -1,0 +1,30 @@
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+
+# Favicon/PNG icons: browsers cache these extremely aggressively, and iOS
+# home-screen icons have no reload path. Bump content-version on icon churn
+# (regenerate via: bun scripts/make-icons.mjs).
+/favicon.svg
+  Content-Type: image/svg+xml
+  Cache-Control: public, max-age=86400, must-revalidate
+
+/favicon-32.png
+  Content-Type: image/png
+  Cache-Control: public, max-age=86400, must-revalidate
+
+/apple-touch-icon.png
+  Content-Type: image/png
+  Cache-Control: public, max-age=86400, must-revalidate
+
+/icon-192.png
+  Content-Type: image/png
+  Cache-Control: public, max-age=604800, immutable
+
+/icon-512.png
+  Content-Type: image/png
+  Cache-Control: public, max-age=604800, immutable
+
+/tiktok*.txt
+  Content-Type: text/plain
+  Cache-Control: no-cache

@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /auth
+Disallow: /settings
+Disallow: /admin
+Disallow: /setup-profile
+Disallow: /select-products
+Disallow: /connect-social
+Disallow: /chamber
+Disallow: /store/contact-success
+Disallow: /r/
+Disallow: /wa/
+
+Sitemap: https://sumasales.co.ke/sitemap.xml

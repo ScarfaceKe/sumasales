@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="en-KE">
+
+<head>
+  <meta charset="UTF-8" />
+  <!-- Favicon: simplified glass SS mark (logo.svg's 3D chrome turns to
+       mush at tab size). SVG for modern browsers, PNG fallback for the
+       rest; PNG apple-touch-icon because iOS does not render SVG icons. -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Sumasales AI Assistant — your AI-powered sales agent: auto-posts products, auto-replies to customers 24/7, and routes orders straight to your WhatsApp." />
+  <title>Sumasales AI Assistant</title>
+  <link rel="canonical" href="https://sumasales.co.ke/" />
+  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <!-- SOCIAL SHARE IDENTITY: every WhatsApp/Facebook/X/LinkedIn link preview
+       must carry the brand — title, description and the official SS glass
+       mark. Without these, shared links render as a bare URL with no name,
+       no logo and no card. og:image must be absolute for crawlers to fetch it. -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Sumasales" />
+  <meta property="og:title" content="Sumasales AI Assistant" />
+  <meta property="og:description" content="Your AI-powered sales agent: auto-posts products, auto-replies to customers 24/7, and routes orders straight to your WhatsApp." />
+  <meta property="og:image" content="https://sumasales.co.ke/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Sumasales AI Assistant — official logo" />
+  <meta property="og:url" content="https://sumasales.co.ke/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Sumasales AI Assistant" />
+  <meta name="twitter:description" content="Your AI-powered sales agent: auto-posts products, auto-replies to customers 24/7, and routes orders straight to your WhatsApp." />
+  <meta name="twitter:image" content="https://sumasales.co.ke/og-image.png" />
+  <meta name="theme-color" content="#059669" />
+  <!-- Speed: warm up the backend connections before JS even requests them -->
+  <link rel="preconnect" href="https://calculating-caiman-257.convex.cloud" crossorigin />
+  <link rel="preconnect" href="https://calculating-caiman-257.convex.site" crossorigin />
+  <link rel="dns-prefetch" href="https://calculating-caiman-257.convex.cloud" />
+  <script>
+    // CANONICAL HOST: www.sumasales.co.ke is a duplicate of the apex — same
+    // deployment, same HTML — and the host offers no edge-level host redirect.
+    // Bounce to the canonical origin before the app boots so visitors, store
+    // links and crawlers only ever see one origin. Path, query and hash carry
+    // over; the apex and every other host (preview, localhost) are untouched.
+    (function () {
+      try {
+        if (location.hostname === "www.sumasales.co.ke") {
+          location.replace(
+            "https://sumasales.co.ke" + location.pathname + location.search + location.hash,
+          );
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <script>
+    // ANTI-CLICKJACKING: the "app inside an iframe" reel. An attacker site
+    // can embed this app invisibly and overlay their own UI, so a user thinks
+    // they're clicking OUR buttons (purchases, deletions, payments) while
+    // the attacker's page watches. Two independent walls:
+    //   1. Hard bust — if we're framed at all, break out to the top window.
+    //   2. Soft bust — sandboxed frames can't touch window.top (security
+    //      error); hide the app so the clickjacker's overlay shows nothing.
+    // Legit embedding of a marketing shell is NOT a use case — sales and
+    // payment actions must only ever run on the real origin.
+    (function () {
+      try {
+        if (window.top && window.top !== window.self) {
+          window.top.location = window.self.location;
+        }
+      } catch (e) {
+        // Cross-origin frame: window.top is untouchable — conceal instead.
+        try {
+          document.documentElement.style.display = "none";
+        } catch (e2) {}
+      }
+    })();
+  </script>
+  <script>
+    // Apply the stored theme BEFORE first paint so dark mode never flashes.
+    (function () {
+      try {
+        var t = localStorage.getItem("sumasales-theme");
+        if (t === "dark") {
+          document.documentElement.classList.add("dark");
+          document.documentElement.style.colorScheme = "dark";
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    /* Critical paint styles — the page renders its first frame from HTML
+       alone, with zero JavaScript. React swaps this out seamlessly on boot. */
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+      color: #0f172a;
+      background:
+        radial-gradient(60rem 40rem at 85% -10%, rgba(16, 185, 129, 0.10), transparent 60%),
+        radial-gradient(50rem 35rem at -10% 110%, rgba(13, 148, 136, 0.10), transparent 60%),
+        #f8fafc;
+    }
+    html.dark body {
+      color: #f1f5f9;
+      background:
+        radial-gradient(60rem 40rem at 85% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(50rem 35rem at -10% 110%, rgba(13, 148, 136, 0.08), transparent 60%),
+        #020617;
+    }
+    /* ═══════════════════════════════════════════════════════════════════
+       SUMA SALES BOOT SEQUENCE — the ONE loading animation in the app.
+       A REAL 3D SCENE on a FULL 5-SECOND CLOCK. Runs on EVERY page load /
+       refresh (it lives inline in this HTML; nothing gates or skips it).
+
+         0.00s  badge drops in with an X/Y/Z settle; floor takes the impact
+         0.75s  S₁ SHIVERS — hard decaying 3D rattle (±8px + Y-wobble),
+                ends 1.65s
+         0.95s  U M A pop out of S₁ one by one (→1.85s)
+         1.70s  S₁ falls OUT of the badge plane (Z drop + motion blur),
+                lands ~2.3s with a squash-bounce → SUMA
+         2.25s  ground shadow FLASHES where S₁ touches down
+         2.45s  S₂ does ONE FULL 360° Y-SPIN (gyro tilt + light swell),
+                done at 3.50s; A L E S pop 2.0s–3.1s
+         3.55s  S₂ falls the same arc; lands ~4.1s, ground flashes again
+                → SALES complete
+         4.40s  both rows condense (fade+blur) into the CHROME FINALE:
+                S U M A S A L E S forms letter-by-letter 4.42s→4.74s with a
+                traveling shine — then holds, fully visible, until main.tsx
+                fades it (no earlier than 6.1s)
+       ═══════════════════════════════════════════════════════════════════ */
+    #boot-shell {
+      position: fixed;
+      inset: 0;
+      /* OPAQUE CURTAIN + ABSOLUTE TOP Z: the splash owns the whole screen
+         until its choreography is done — the landing page loads underneath
+         but cannot show through, and NOTHING app-side may paint above it
+         (above sonner toasts' 999999999, the Vly toolbar's 9998/99999, and
+         every floating widget). Same palette as the page background (light
+         + dark) so the final fade reads as a seamless crossfade. */
+      z-index: 2147482000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 26px;
+      background:
+        radial-gradient(60rem 40rem at 85% -10%, rgba(16, 185, 129, 0.10), transparent 60%),
+        radial-gradient(50rem 35rem at -10% 110%, rgba(13, 148, 136, 0.10), transparent 60%),
+        #f8fafc;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    html.dark #boot-shell {
+      background:
+        radial-gradient(60rem 40rem at 85% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(50rem 35rem at -10% 110%, rgba(13, 148, 136, 0.08), transparent 60%),
+        #020617;
+    }
+
+    /* SYSTEMATIC HANDOFF: the whole app surface renders underneath the
+       curtain but stays invisible until the choreography has FULLY
+       completed. The reveal targets #root — NOT just #main-content —
+       because the floating chrome (WhatsApp support, theme toggle,
+       back-to-top, cookie banner, scroll bar) and the toast layer are
+       SIBLINGS of #main-content under #root; revealing only #main-content
+       would let them pop in fully visible while the page is still fading.
+       When main.tsx adds body.boot-done (the same instant the curtain
+       starts fading), everything fades in over 0.6s — a true crossfade.
+       Nothing user-facing can appear mid-choreography. Opacity only (no
+       transform): a transform here would turn fixed/sticky page elements'
+       containing block away from the viewport and break their layout. */
+    #root { opacity: 0; }
+    body.boot-done #root {
+      animation: main-reveal 0.6s ease-out both;
+    }
+    @keyframes main-reveal {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    /* CATASTROPHE FALLBACK (pure CSS, no JS required): if the module fails
+       to load or execute at all, .boot-done and .done never arrive — these
+       rules reveal the page AND lift the curtain after 9.5s, so a broken JS
+       load can never leave a dead screen behind an opaque splash. In every
+       normal path main.tsx finishes at ~6.1s, which detaches both rules
+       (body gains .boot-done) long before they fire. */
+    body:not(.boot-done) #root {
+      animation: main-reveal 0.01s 9.5s both;
+    }
+    body:not(.boot-done) #boot-shell {
+      animation: boot-shell-fallback 0.4s ease 9.5s both;
+    }
+    @keyframes boot-shell-fallback {
+      from { opacity: 1; }
+      to   { opacity: 0; visibility: hidden; pointer-events: none; }
+    }
+    /* main.tsx adds .done once React has painted AND the arc is complete:
+       the finished wordmark dissolves and the real site is revealed. */
+    #boot-shell.done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* ── THE ONE CAMERA. Every object in the scene — badge slab, glyphs,
+       floor shadow, word rows — shares this single perspective, so all
+       their Z motion agrees. Origin sits high (50% 30%): the camera looks
+       slightly DOWN at the stage, which is what makes floor shadows and
+       falling letters read as depth instead of flat 2D slides. ── */
+    #boot-stage {
+      perspective: 1000px;
+      perspective-origin: 50% 30%;
+      transform-style: preserve-3d;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    /* Floor shadow — a soft ellipse BELOW the badge, pushed back in Z.
+       It takes a one-shot IMPACT flare when the badge lands, then breathes
+       against the float. Height + ground contact = real 3D. */
+    #boot-floor {
+      width: 128px;
+      height: 20px;
+      margin-top: -6px;
+      border-radius: 50%;
+      background: radial-gradient(50% 50% at 50% 50%, rgba(1, 26, 17, 0.60), rgba(1, 26, 17, 0) 70%);
+      filter: blur(6px);
+      transform: translateZ(-40px);
+      animation:
+        floor-impact 0.7s ease-out 0.4s 1 both,
+        floor-breathe 3.2s ease-in-out 0.9s infinite;
+    }
+    @keyframes floor-impact {
+      0%   { transform: translateZ(-40px) scaleX(1);    opacity: 0.72; }
+      30%  { transform: translateZ(-40px) scaleX(1.5);  opacity: 0.98; }
+      100% { transform: translateZ(-40px) scaleX(1);    opacity: 0.78; }
+    }
+    @keyframes floor-breathe {
+      0%, 100% { transform: translateZ(-40px) scaleX(1);    opacity: 0.78; }
+      50%      { transform: translateZ(-40px) scaleX(0.82); opacity: 0.45; }
+    }
+
+    /* Ground shadows under the WORD ROWS — each flashes exactly when its
+       falling S touches down (2.25s and 4.1s). Two SEPARATE elements:
+       stacking two animations on one element would let the later one's
+       backwards fill suppress the first flash entirely. */
+    #boot-ground1,
+    #boot-ground2 {
+      position: absolute;
+      bottom: -8px;
+      left: 50%;
+      width: 240px;
+      height: 15px;
+      border-radius: 50%;
+      background: radial-gradient(50% 50% at 50% 50%, rgba(2, 44, 34, 0.55), rgba(2, 44, 34, 0) 70%);
+      filter: blur(5px);
+      opacity: 0;
+      pointer-events: none;
+    }
+    #boot-ground1 { animation: ground-hit 0.7s ease-out 2.25s 1 both; }
+    #boot-ground2 { animation: ground-hit 0.7s ease-out 4.1s 1 both; }
+    @keyframes ground-hit {
+      0%   { opacity: 0;    transform: translateX(-50%) scaleX(0.45); }
+      30%  { opacity: 0.9;  transform: translateX(-50%) scaleX(1.2); }
+      100% { opacity: 0;    transform: translateX(-50%) scaleX(1); }
+    }
+
+    /* ── The 3D glass SS badge — a real SLAB, not a flat card. Layers sit
+       at true Z depths inside the shared camera: glass body at 0, glyphs
+       extruded at 14px(+), top sheen at 34px, window streak at 36px.
+       Float tilts the slab and the layers PARALLAX — that is the 3D. ── */
+    #boot-logo {
+      position: relative;
+      width: 92px;
+      height: 92px;
+      border-radius: 22px;
+      transform-style: preserve-3d;
+      box-shadow:
+        0 30px 64px -18px rgba(0, 0, 0, 0.82),
+        0 0 48px -6px rgba(16, 185, 129, 0.5),
+        inset 0 2px 3px rgba(255, 255, 255, 0.30),
+        inset 0 -5px 12px rgba(0, 0, 0, 0.6),
+        inset 0 0 0 2px rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      animation:
+        badge-in 0.65s cubic-bezier(0.2, 0.9, 0.3, 1.18) both,
+        badge-float 3.2s ease-in-out 0.5s infinite;
+    }
+    @keyframes badge-in {
+      0%   { opacity: 0; transform: translateY(26px) translateZ(-60px) rotateX(-18deg) scale(0.85); }
+      60%  { opacity: 1; transform: translateY(-4px) translateZ(6px)   rotateX(4deg)   scale(1.02); }
+      100% { opacity: 1; transform: translateY(0)    translateZ(0)      rotateX(0deg)   scale(1); }
+    }
+    @keyframes badge-float {
+      0%, 100% { transform: translateY(0)    rotateX(0deg)  rotateY(0deg); }
+      50%      { transform: translateY(-5px) rotateX(4deg)  rotateY(-3.5deg); }
+    }
+    /* GLASS BODY: deep emerald + top-left light, clipped here so the
+       specular sweep can travel without spilling past the rounded rim. */
+    #boot-logo .glass {
+      position: absolute;
+      inset: 0;
+      border-radius: 22px;
+      overflow: hidden;
+      transform: translateZ(0px);
+      background:
+        radial-gradient(120% 90% at 28% 8%, rgba(167, 243, 208, 0.75), rgba(52, 211, 153, 0.38) 30%, rgba(16, 185, 129, 0) 56%),
+        linear-gradient(180deg, #0b5e42 0%, #07422d 42%, #04301f 70%, #021a11 100%);
+      pointer-events: none;
+    }
+    /* FROSTED GLASS: micro-noise texture (two stacked repeating gradients
+       at odd angles beat one another into a crystalline grain). */
+    #boot-logo .frost {
+      position: absolute;
+      inset: 0;
+      background:
+        repeating-linear-gradient(23deg,  rgba(255,255,255,0.028) 0 1px, transparent 1px 3px),
+        repeating-linear-gradient(-31deg, rgba(255,255,255,0.022) 0 1px, transparent 1px 4px);
+    }
+    /* SPECULAR SWEEP: a band of white light traveling across the slab —
+       the signature move of premium glass UI. */
+    #boot-logo .sweep {
+      position: absolute;
+      inset: -30%;
+      background: linear-gradient(105deg,
+        rgba(255,255,255,0) 42%,
+        rgba(255,255,255,0.30) 50%,
+        rgba(190,255,230,0.34) 52%,
+        rgba(255,255,255,0) 60%);
+      transform: translateX(-70%);
+      animation: sweep-travel 2.4s cubic-bezier(0.4, 0, 0.2, 1) 0.55s infinite;
+    }
+    @keyframes sweep-travel {
+      0%       { transform: translateX(-70%); opacity: 0; }
+      12%      { opacity: 1; }
+      55%      { opacity: 1; }
+      70%,100% { transform: translateX(70%);  opacity: 0; }
+    }
+    /* glossy sheen ACROSS the glyph plane (Z 34px — above the chrome) */
+    #boot-logo::before {
+      content: "";
+      position: absolute;
+      width: 92px;
+      height: 92px;
+      border-radius: 22px;
+      transform: translateZ(34px);
+      background:
+        radial-gradient(70% 34% at 50% 0%, rgba(255,255,255,0.34), rgba(255,255,255,0) 72%),
+        linear-gradient(180deg, rgba(255,255,255,0.30), rgba(255,255,255,0.06) 40%, rgba(255,255,255,0) 62%);
+      pointer-events: none;
+    }
+    /* diagonal window-reflection streak (Z 36px), like the SVG logo */
+    #boot-logo::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 22px;
+      transform: translateZ(36px);
+      background: linear-gradient(115deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 34%);
+      pointer-events: none;
+    }
+    /* CHROME letters: sky-white over emerald with a hard teal horizon,
+       background-clip'd so the glyph reads as polished metal — and
+       EXTRUDED: a 4-step stacked text-shadow builds actual edge depth
+       under the gradient face (the metal has thickness now).
+
+       display:inline-block is load-bearing: CSS transforms are IGNORED on
+       plain inline spans, and without it the shiver and the 360° spin
+       silently never happen. */
+    /* NO filter on the wrap — a filter on an ancestor forces the used
+       transform-style to flat, which silently FLATTENED the shared 3D
+       scene: the 360° spin rendered as an orthographic width-squish with
+       zero foreshortening (the "not real" look). The glow now lives on
+       the glyph itself, one level deeper, where it can't break depth. */
+    .s-wrap {
+      display: inline-block;
+      position: relative;
+      transform: translateZ(14px);
+      transform-style: preserve-3d;
+    }
+    #boot-logo .s {
+      display: inline-block;
+      font-size: 46px;
+      font-weight: 800;
+      line-height: 1;
+      /* background-size 220% gives the chrome bands headroom so the
+         finale's shine sweep (final-shine) can travel across the glyph. */
+      background: linear-gradient(180deg,
+        #ffffff 0%, #f0fdfa 30%, #5eead4 46%,
+        #0f766e 52%, #134e4a 58%, #99f6e4 80%, #ffffff 100%);
+      background-size: 100% 220%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow:
+        0 1px 0 #0a3d2c,
+        0 2px 0 #082f21,
+        0 3px 0 #062318,
+        0 6px 2px rgba(1, 26, 17, 0.85),
+        0 12px 26px rgba(0, 0, 0, 0.6);
+      transform-style: preserve-3d;
+      filter: drop-shadow(0 0 14px rgba(52, 211, 153, 0.55));
+      will-change: transform, filter;
+    }
+
+    /* FIRST S — SHIVER, stage 1. A hard, DECAYING shake that settles to
+       zero like a struck tuning fork — now with a true 3D rattle: the
+       Y-wobble renders with real perspective (the chain above is no
+       longer flattened). LINEAR per-segment timing keeps the authored
+       decay exact; a global ease here warps segment lengths and reads
+       as stutter. The old brightness(1.9) double-flash is gone — a
+       flickering glyph reads as a glitch, not a light catch.
+       Runs once (0.75s→1.65s) so it clearly STOPS before the launch. */
+    .s-shiver {
+      animation:
+        s-shiver 0.9s linear 0.75s 1 both,
+        s-exit-glow 0.6s linear 1.7s 1 forwards;
+    }
+    @keyframes s-shiver {
+      0%   { transform: translate(0, 0)       rotateY(0deg)   skewX(0deg)    rotateZ(0deg); }
+      12%  { transform: translate(-8px, -1px) rotateY(-5deg)  skewX(-5deg)   rotateZ(-6deg); }
+      26%  { transform: translate(7px, 1px)   rotateY(4.5deg) skewX(4deg)    rotateZ(5deg); }
+      42%  { transform: translate(-5px, -1px) rotateY(-3deg)  skewX(-3deg)   rotateZ(-3.5deg); }
+      58%  { transform: translate(3.5px, 0.5px) rotateY(2deg) skewX(2deg)    rotateZ(2deg); }
+      74%  { transform: translate(-2px, 0)    rotateY(-1deg)  skewX(-1deg)   rotateZ(-1deg); }
+      88%  { transform: translate(1px, 0)     rotateY(0.5deg) skewX(0.5deg)  rotateZ(0.5deg); }
+      100% { transform: translate(0, 0)       rotateY(0deg)   skewX(0deg)    rotateZ(0deg); }
+    }
+    /* S₁ LEAVES: it falls OUT of the badge plane — Z drops 14px → −16px
+       as it descends past the rim toward the word row. TRANSFORM AND
+       OPACITY ONLY: a filter animation here would flatten the wrap's 3D
+       mid-fall (a visible pop) — the takeoff flash and motion blur run
+       on the inner glyph instead (s-exit-glow). The descent is strictly
+       monotonic; the old 72px→66px→70px tail made the letter visibly
+       RISE while fading — the worst glitch of the lot. */
+    .s1-slot {
+      animation: s-leave 0.68s cubic-bezier(0.55, 0, 0.3, 1.3) 1.7s 1 both;
+    }
+    @keyframes s-leave {
+      0%   { transform: translateZ(14px)  translateY(0)     scale(1);    opacity: 1; }
+      15%  { transform: translateZ(18px)  translateY(-12px) scale(1.1);  opacity: 1; }
+      45%  { transform: translateZ(4px)   translateY(32px)  scale(0.95); opacity: 1; }
+      66%  { transform: translateZ(-10px) translateY(64px)  scale(0.88); opacity: 0.85; }
+      84%  { transform: translateZ(-14px) translateY(74px)  scale(0.86); opacity: 0.4; }
+      100% { transform: translateZ(-16px) translateY(78px)  scale(0.85); opacity: 0; }
+    }
+    /* Takeoff flash + motion blur, on the GLYPH (a leaf node — a filter
+       there flattens nothing). Timed to each S's leave window. FORWARDS
+       fill only — a backwards fill would flash the glyphs bright from
+       t=0, before the choreography even starts. */
+    @keyframes s-exit-glow {
+      0%   { filter: brightness(1.7); }
+      25%  { filter: brightness(2.05) blur(0.5px); }
+      60%  { filter: brightness(1.4) blur(1.5px); }
+      100% { filter: brightness(1) blur(1px); }
+    }
+
+    /* SECOND S — FULL 360° SPIN, stage 2. ONE turn on ONE element with
+       ONE easing: the rotation is a single 0%→100% segment, so velocity
+       never dips mid-spin (the old 90°-per-keyframe track re-applied the
+       easing between every quarter — a visible hitch at 180°). It also
+       never animates background-position: repainting clipped text every
+       frame is the classic shimmer source. Gyro tilt + camera bulge +
+       light swell run on separate layers with their own smooth timing,
+       and the stage's shared perspective (nothing flattens the chain
+       anymore) makes the turn read as real 3D. Runs once: 2.45s → 3.50s. */
+    .s2-rotor {
+      display: inline-block;
+      transform-style: preserve-3d;
+      animation: s2-rotor 1.05s cubic-bezier(0.5, 0, 0.2, 1) 2.45s 1 both;
+      will-change: transform;
+    }
+    @keyframes s2-rotor {
+      from { transform: rotateY(0deg); }
+      to   { transform: rotateY(360deg); }
+    }
+    /* Gyro tilt, bulge toward the camera and the light catch — separate
+       element and properties, so they never touch the rotor's turn. */
+    .s2-bulge {
+      animation:
+        s2-bulge 1.05s ease-in-out 2.45s 1 both,
+        s-exit-glow 0.58s linear 3.55s 1 forwards;
+    }
+    @keyframes s2-bulge {
+      0%   { transform: rotateX(0deg)  rotateZ(0deg)   scale(1); }
+      25%  { transform: rotateX(6deg)  rotateZ(6deg)   scale(1.07); }
+      50%  { transform: rotateX(11deg) rotateZ(0deg)   scale(1.15); }
+      75%  { transform: rotateX(6deg)  rotateZ(-6deg)  scale(1.07); }
+      100% { transform: rotateX(0deg)  rotateZ(0deg)   scale(1); }
+    }
+    /* S₂ LEAVES the same way — same monotonic Z drop, same glyph glow. */
+    .s2-slot {
+      animation: s-leave 0.65s cubic-bezier(0.55, 0, 0.3, 1.3) 3.55s 1 both;
+    }
+
+    /* ── The words: two rows that receive the falling S's, then condense
+       into the finale. Flat on the ground plane (they ARE the floor of
+       the scene) — but PRESERVE-3D on both wrappers so the shared
+       camera's perspective actually reaches the dropped S's translateZ:
+       without it the fall renders scale-only and reads flat. ── */
+    .spx {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      min-height: 84px;
+      transform-style: preserve-3d;
+    }
+    .spx-word {
+      display: flex;
+      gap: 7px;
+      align-items: flex-end;
+      min-height: 34px;
+      transform-style: preserve-3d;
+    }
+    .spx-letter {
+      font-size: 30px;
+      font-weight: 800;
+      line-height: 1;
+      color: #047857;
+      text-shadow: 0 2px 0 rgba(255, 255, 255, 0.7), 0 3px 6px rgba(2, 44, 34, 0.25);
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+    html.dark .spx-letter {
+      color: #5eead4;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.18), 0 3px 8px rgba(0, 0, 0, 0.65);
+    }
+    /* emitted letters: pop out of the source S, recoil, rest */
+    @keyframes spx-pop {
+      0%   { opacity: 0; transform: translateY(-14px) scale(0.4); filter: blur(3px); }
+      55%  { opacity: 1; transform: translateY(2px) scale(1.14); filter: blur(0); }
+      75%  { transform: translateY(-1px) scale(0.97); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .spx-letter.pop {
+      animation: spx-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+      animation-delay: var(--d);
+    }
+    /* the dropped-in S: same chrome as the badge (that IS the badge's S),
+       falls FORWARD out of the badge plane (translateZ 30px → 0) and lands
+       with a SQUASH-AND-STRETCH bounce — depth + weight made visible */
+    .spx-letter.dropped {
+      opacity: 0;
+      background: linear-gradient(180deg,
+        #ffffff 0%, #f0fdfa 30%, #5eead4 46%,
+        #0f766e 52%, #134e4a 58%, #99f6e4 80%, #ffffff 100%);
+      background-size: 100% 220%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow:
+        0 1px 0 #0a3d2c,
+        0 2px 0 #082f21,
+        0 3px 0 #062318,
+        0 6px 2px rgba(1, 26, 17, 0.85),
+        0 12px 26px rgba(0, 0, 0, 0.6);
+      animation: dropped-land 0.65s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+      animation-delay: var(--d);
+    }
+    @keyframes dropped-land {
+      0%   { opacity: 0; transform: translateZ(30px) translateY(-40px) scale(1.3, 1.3);  filter: brightness(1.8) drop-shadow(0 10px 18px rgba(16,185,129,0.9)); }
+      50%  { opacity: 1; transform: translateZ(0px)  translateY(4px)   scale(1.18, 0.78); filter: brightness(1.3); }
+      68%  { transform: translateY(-3px) scale(0.94, 1.1); filter: brightness(1.05); }
+      84%  { transform: translateY(0)    scale(1.03, 0.97); }
+      100% { opacity: 1; transform: translateY(0)     scale(1, 1);        filter: brightness(1); }
+    }
+    /* ── THE FINALE (4.40s → 4.74s): the two rows condense — fade, blur and
+       shrink — while the assembled CHROME wordmark S U M A S A L E S forms
+       letter-by-letter in their place with a traveling shine. It holds,
+       big and bright, until the splash fades. ── */
+    .spx-word.word1,
+    .spx-word.word2 {
+      animation: row-out 0.45s ease-in 4.4s 1 both;
+    }
+    @keyframes row-out {
+      0%   { opacity: 1; transform: scale(1);    filter: blur(0); }
+      100% { opacity: 0; transform: scale(0.88); filter: blur(3px); }
+    }
+    .spx-final {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      pointer-events: none;
+    }
+    .spx-final span {
+      font-size: 34px;
+      font-weight: 800;
+      line-height: 1;
+      background: linear-gradient(180deg,
+        #ffffff 0%, #f0fdfa 30%, #5eead4 46%,
+        #0f766e 52%, #134e4a 58%, #99f6e4 80%, #ffffff 100%);
+      background-size: 100% 240%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow:
+        0 1px 0 #0a3d2c,
+        0 2px 0 #082f21,
+        0 3px 0 #062318,
+        0 7px 3px rgba(1, 26, 17, 0.85),
+        0 14px 30px rgba(0, 0, 0, 0.6),
+        0 0 22px rgba(52, 211, 153, 0.35);
+      opacity: 0;
+      will-change: transform, opacity, filter;
+      animation:
+        final-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both,
+        final-shine 1.6s ease-in-out 4.9s infinite;
+      animation-delay: var(--d), calc(var(--d) + 0.5s);
+    }
+    @keyframes final-in {
+      0%   { opacity: 0; transform: translateY(12px) scale(0.55); filter: blur(4px) brightness(2); }
+      100% { opacity: 1; transform: translateY(0)    scale(1);    filter: blur(0) brightness(1); }
+    }
+    @keyframes final-shine {
+      0%, 100% { background-position: 0 0; }
+      50%      { background-position: 0 -60%; }
+    }
+
+    /* progress bar + caption keep the boot affordance while letters form */
+    #boot-bar {
+      width: 168px;
+      height: 4px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(100, 116, 139, 0.18);
+    }
+    #boot-bar span {
+      display: block;
+      width: 40%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #10b981, #0d9488);
+      animation: boot-slide 1.1s ease-in-out infinite;
+    }
+    @keyframes boot-slide {
+      0% { margin-left: -40%; }
+      100% { margin-left: 100%; }
+    }
+    #boot-text {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      opacity: 0.65;
+    }
+    #boot-brand { color: #059669; font-weight: 700; }
+
+    /* MOBILE PARITY — same choreography, scaled to the viewport. Also:
+       long-press must not select the letters, and iOS Safari ignores
+       user-select without -webkit-. Reduced-motion users keep the FULL
+       timing (identical arc and finale) — only the transform theatrics
+       are shortened. */
+    #boot-shell {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: manipulation;
+    }
+    @media (max-width: 480px) {
+      #boot-shell { gap: 20px; }
+      #boot-logo { width: 76px; height: 76px; border-radius: 18px; gap: 8px; }
+      #boot-logo::before { width: 76px; height: 76px; border-radius: 18px; }
+      #boot-logo .s { font-size: 38px; }
+      #boot-floor { width: 104px; }
+      .spx { gap: 6px; min-height: 74px; }
+      .spx-letter { font-size: 24px; }
+      .spx-final span { font-size: 27px; }
+      #boot-ground1, #boot-ground2 { width: 190px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #boot-shell .s,
+      #boot-shell .s2-rotor,
+      #boot-shell .s2-bulge,
+      #boot-shell .spx-letter,
+      #boot-shell .s1-slot,
+      #boot-shell .s2-slot,
+      #boot-shell .spx-word.word1,
+      #boot-shell .spx-word.word2,
+      #boot-shell .spx-final span {
+        animation-duration: 0.01s;
+        animation-delay: 0s;
+      }
+      /* the page reveal is instant for reduced-motion users */
+      body.boot-done #root {
+        animation-duration: 0.01s;
+      }
+      /* the infinite ambience (float, sweep, floor, shine) simply stops */
+      #boot-logo, #boot-logo .sweep, #boot-floor, #boot-ground1, #boot-ground2 {
+        animation: none;
+      }
+      #boot-shell .spx-final span {
+        animation: final-in 0.01s both;
+        opacity: 1;
+      }
+    }
+  </style>
+</head>
+
+
+<body>
+  <!-- Server-delivered instant shell: the ONE loading animation. A real 3D
+       scene — shared camera, Z-layered glass slab, extruded chrome glyphs,
+       impact-coupled contact shadows — running the SS→SUMASALES
+       choreography on a true ~5.00s clock: S₁ shivers, S₂ does a full 360,
+       the rows condense into a chrome SUMASALES finale, and main.tsx fades
+       the shell the moment React has painted underneath (never before the
+       arc completes). The shell is an OPAQUE full-screen curtain above
+       everything (z 2147482000), so the landing page can never collide with
+       the choreography — it is revealed only by the final crossfade. -->
+  <div id="boot-shell" aria-hidden="true">
+    <div id="boot-stage">
+      <div id="boot-logo">
+        <span class="glass" aria-hidden="true">
+          <span class="frost" aria-hidden="true"></span>
+          <span class="sweep" aria-hidden="true"></span>
+        </span>
+        <span class="s-wrap s1-slot"><span class="s s-shiver" id="boot-s1">S</span></span>
+        <span class="s-wrap s2-slot"><span class="s2-rotor"><span class="s s2-bulge" id="boot-s2">S</span></span></span>
+      </div>
+      <div id="boot-floor" aria-hidden="true"></div>
+
+      <!-- The badge's two S's ARE the words' first letters: ghost .dropped
+           slots wait for them. S₁ lands ~2.3s before UMA finishes →
+           SUMA; S₂'s 360° spin finishes, then it lands ~4.1s → SALES.
+           At 4.40s the rows condense into ONE chrome line: SUMASALES
+           (letters 4.42s→4.74s), which holds until the fade. -->
+      <div class="spx">
+        <div id="boot-ground1" aria-hidden="true"></div>
+        <div id="boot-ground2" aria-hidden="true"></div>
+        <div class="spx-word word1">
+          <span class="spx-letter dropped" style="--d: 2.25s">S</span>
+          <span class="spx-letter pop" style="--d: 0.95s">U</span>
+          <span class="spx-letter pop" style="--d: 1.15s">M</span>
+          <span class="spx-letter pop" style="--d: 1.35s">A</span>
+        </div>
+        <div class="spx-word word2">
+          <span class="spx-letter dropped" style="--d: 4.1s">S</span>
+          <span class="spx-letter pop" style="--d: 2.0s">A</span>
+          <span class="spx-letter pop" style="--d: 2.2s">L</span>
+          <span class="spx-letter pop" style="--d: 2.4s">E</span>
+          <span class="spx-letter pop" style="--d: 2.6s">S</span>
+        </div>
+        <div class="spx-final">
+          <span style="--d: 4.42s">S</span>
+          <span style="--d: 4.46s">U</span>
+          <span style="--d: 4.50s">M</span>
+          <span style="--d: 4.54s">A</span>
+          <span style="--d: 4.58s">S</span>
+          <span style="--d: 4.62s">A</span>
+          <span style="--d: 4.66s">L</span>
+          <span style="--d: 4.70s">E</span>
+          <span style="--d: 4.74s">S</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="boot-bar"><span></span></div>
+    <div id="boot-text">
+      <span id="boot-brand">Sumasales</span> is getting ready…
+    </div>
+  </div>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+
+</html>

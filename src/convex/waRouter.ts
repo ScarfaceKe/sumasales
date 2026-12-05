@@ -1,0 +1,321 @@
+"use node";
+
+import { v } from "convex/values";
+import { internalAction, action } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { deferIfQuietHours } from "./digestWindow";
+import { outboundIdempotencyKey } from "./waOutboxPolicy";
+import { requireAdminPassword } from "./adminAuth";
+
+/**
+ * WHATSAPP ROUTER — Baileys bridge, the ONLY channel (owner's cost rule).
+ *
+ * The bridge (worker/whatsapp-bridge.mjs, deployed on Render as a worker
+ * service) sends over the WhatsApp Web protocol through the business
+ * number: zero per-message cost, human-like anti-ban cadence. There is NO
+ * paid per-message channel and NO fallback — this bridge is the ONLY way a
+ * WhatsApp leaves the system (owner's cost rule).
+ *
+ * If the bridge is unreachable, unpaired, or rate-limited-full the send
+ * FAILS HONESTLY: the result reports ok:false + the reason so crons and
+ * the admin dashboard surface a real outage instead of silently billing a
+ * fallback channel. Nothing is silently dropped and nothing is silently
+ * paid for.
+ *
+ * QUIET HOURS (owner's rule): distributors are NEVER pinged between
+ * 21:00 and 06:00 Nairobi time. During the night, non-digest sends
+ * (subscription notices, dosage reminders, stock check-ins…) are
+ * deferred to 06:00 Nairobi instead of being dropped. Lead digests gate
+ * on the window themselves and pass `isDigest: true`.
+ *
+ * SECURITY: sendWhatsApp is an internalAction — only Convex functions may
+ * send through it. Exposing it publicly would let anyone burn the business
+ * number's reputation by spamming arbitrary numbers.
+ *
+ * ONE MESSAGE PER NUMBER PER WINDOW (owner's rule, 21 Oct): every send can
+ * carry an idempotency key (`<number>:<family>:<slot>`, see
+ * waOutboxPolicy.ts). The bridge refuses to deliver a key it has already
+ * sent, and answers a duplicate with ok:true — so a retry after a lost HTTP
+ * response can NEVER become a second copy of the same good morning. The
+ * response reports that case as `duplicate: true`; the caller commits its
+ * radar memory exactly as if it had sent (the message IS on the phone).
+ *
+ * Env:
+ *   WA_BRIDGE_URL    — the Render service URL, e.g.
+ *                      "https://sumasales-ai-assistant.onrender.com" (prod value)
+ *   WA_SHARED_SECRET — the same secret the bridge validates (X-WA-Secret)
+ */
+/**
+ * The bridge sends ONE message at a time with a 3–9s human-like gap and only
+ * answers /send when THAT message has gone out. A digest run arrives as ~N
+ * simultaneous sends, so request N waits behind N-1 of them: with the old 12s
+ * timeout the 5th distributor onward ALWAYS timed out, the retry ladder fired,
+ * and the retried copy was delivered too (the first job had already left the
+ * queue) — that is exactly how one good morning became three. The timeout now
+ * tolerates a realistic queue wait instead of manufacturing false failures.
+ */
+const BRIDGE_TIMEOUT_MS = 45_000;
+
+export const sendWhatsApp = internalAction({
+  args: {
+    to: v.string(), // distributor number, E.164 or local Kenyan format
+    body: v.string(),
+    // Lead digests already gate on the 06:00–21:00 window upstream.
+    isDigest: v.optional(v.boolean()),
+    // The message kind (digest / closing_digest / weekly_report / ...). Used
+    // to derive the per-window idempotency key when no explicit one is given.
+    kind: v.optional(v.string()),
+    // Explicit key for a send whose window was fixed earlier (digest retries
+    // reuse the window they were built for instead of inventing a new one).
+    idempotencyKey: v.optional(v.string()),
+    // Narrows the key when several DIFFERENT messages of one kind may go out
+    // on the same day (one per customer, one per product…).
+    dedupeTag: v.optional(v.string()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    ok: boolean;
+    via: "baileys" | "none";
+    error?: string;
+    duplicate?: boolean;
+  }> => {
+    // ─── QUIET HOURS: defer non-digest sends to 06:00 Nairobi ───
+    if (!args.isDigest) {
+      const gate = deferIfQuietHours(Date.now());
+      if (gate.defer) {
+        // The deferral keeps the KIND (not the key): a notice deferred from
+        // 23:00 to 06:00 must belong to the morning it actually goes out in,
+        // so three overnight notices collapse into that morning's one.
+        await ctx.scheduler.runAfter(gate.runAfterMs, internal.waRouter.sendWhatsApp, {
+          to: args.to,
+          body: args.body,
+          isDigest: false,
+          kind: args.kind,
+          dedupeTag: args.dedupeTag,
+        });
+        return { ok: false, via: "none", error: "deferred: quiet hours (rescheduled to 06:00 Nairobi)" };
+      }
+    }
+
+    // ─── ONE MESSAGE PER NUMBER PER WINDOW ───
+    // The key travels to the bridge, which owns the durable "already sent"
+    // memory. A retry of this window resolves as ok+duplicate instead of a
+    // second WhatsApp.
+    const idempotencyKey =
+      args.idempotencyKey ??
+      (args.kind
+        ? outboundIdempotencyKey(args.to, args.kind, Date.now(), args.dedupeTag)
+        : undefined);
+
+    const bridgeUrl = process.env.WA_BRIDGE_URL;
+    const sharedSecret = process.env.WA_SHARED_SECRET;
+    if (!bridgeUrl || !sharedSecret) {
+      return {
+        ok: false,
+        via: "none",
+        error: "bridge not configured: set WA_BRIDGE_URL and WA_SHARED_SECRET",
+      };
+    }
+
+    // LENGTH GUARD: the Baileys bridge hard-rejects >3800 chars (the point
+    // where WhatsApp's format/preview starts breaking up) — a 20+ lead digest
+    // can exceed that. Truncate ONCE here so a too-big message still goes
+    // out, with the brand footer kept visible.
+    let body = args.body;
+    if (body.length > 3800) {
+      const footer = "\n_BRIGHTER LIFE, BETTER FUTURE_";
+      body = body.slice(0, 3800 - footer.length) + footer;
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), BRIDGE_TIMEOUT_MS);
+      const res = await fetch(`${bridgeUrl.replace(/\/$/, "")}/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-WA-Secret": sharedSecret },
+        body: JSON.stringify({
+          to: args.to,
+          text: body,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          deduped?: boolean;
+        };
+        // deduped = this exact window's message already reached the phone.
+        // That IS a success: the caller must commit its radar memory, and it
+        // must not schedule another copy.
+        if (data.ok) return { ok: true, via: "baileys", duplicate: data.deduped === true };
+        return { ok: false, via: "none", error: `bridge refused: ${data.error ?? res.status}` };
+      }
+      if (res.status === 409) {
+        // The identical message is still queued on the bridge (not yet on the
+        // wire). Not a success — the caller's retry ladder will re-check, and
+        // the bridge answers ok+deduped once it really goes out.
+        return {
+          ok: false,
+          via: "none",
+          error: "duplicate already queued on the bridge",
+        };
+      }
+      return { ok: false, via: "none", error: `bridge HTTP ${res.status}` };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      console.error("[wa-router] bridge send failed:", error);
+      return { ok: false, via: "none", error: `bridge unreachable: ${error}` };
+    }
+  },
+});
+
+/**
+ * Health probe for the dashboard: is the bridge paired and accepting sends?
+ * ALSO the queue-lag alarm: if the queue is backing up, digests are lagging
+ * behind the 3-hour promise and the owner should add another bridge.
+ * Never throws — callers render "Baileys connected" vs "bridge offline".
+ */
+/**
+ * Health probe. `dedupeSupported` is the ONE-MESSAGE GUARD: true when the
+ * bridge reports its delivered-key ledger (`sentKeys`), which is what refuses
+ * a second copy of a window's message. An older bridge simply ignores the
+ * idempotency key, so the panel shows that it needs an update instead of
+ * pretending the guard is live.
+ */
+async function bridgeHealthHandler(): Promise<{
+  configured: boolean;
+  paired: boolean;
+  queue: number;
+  dedupeSupported: boolean;
+}> {
+  const bridgeUrl = process.env.WA_BRIDGE_URL;
+  const sharedSecret = process.env.WA_SHARED_SECRET;
+  if (!bridgeUrl || !sharedSecret) {
+    return { configured: false, paired: false, queue: 0, dedupeSupported: false };
+  }
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6_000);
+    const res = await fetch(`${bridgeUrl.replace(/\/$/, "")}/health`, {
+      headers: { "X-WA-Secret": sharedSecret },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) {
+      return { configured: true, paired: false, queue: 0, dedupeSupported: false };
+    }
+    const data = (await res.json()) as {
+      paired?: boolean;
+      queue?: number;
+      sentKeys?: number;
+    };
+    return {
+      configured: true,
+      paired: !!data.paired,
+      queue: data.queue ?? 0,
+      dedupeSupported: typeof data.sentKeys === "number",
+    };
+  } catch {
+    return { configured: true, paired: false, queue: 0, dedupeSupported: false };
+  }
+}
+
+export const bridgeHealth = action({
+  args: {},
+  handler: async (_ctx) => bridgeHealthHandler(),
+});
+
+/**
+ * Live WhatsApp number validation for profile setup (the glassy-check reel):
+ * asks the bridge to query WhatsApp itself — "does this number have an
+ * account?" — so a distributor finds out at SETUP that their orders would
+ * dead-end, not after their first customer is lost.
+ *
+ * Honest degradation: every failure mode reports why. The UI treats
+ * "unavailable" as "unknown" (green check only ever means VERIFIED).
+ * AUTH REQUIRED: the Edge Shield wraps only the HTTP router, so this
+ * action itself must refuse anonymous callers — otherwise any bot with the
+ * deployment URL could enumerate WhatsApp numbers through the bridge and
+ * burn the business number's onWhatsApp quota. The caller debounces
+ * (600ms) so a signed-in user sends at most one check per keystroke-settle.
+ */
+export const validateWhatsAppNumber = action({
+  args: { phone: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) {
+      return { status: "unavailable" as const, reason: "Sign in to check a number" };
+    }
+    const bridgeUrl = process.env.WA_BRIDGE_URL;
+    const sharedSecret = process.env.WA_SHARED_SECRET;
+    if (!bridgeUrl || !sharedSecret) {
+      return { status: "unavailable" as const, reason: "WhatsApp checks not configured" };
+    }
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8_000);
+      const res = await fetch(`${bridgeUrl.replace(/\/$/, "")}/check`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-WA-Secret": sharedSecret },
+        body: JSON.stringify({ to: args.phone }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.status === 400) {
+        return { status: "invalid" as const, reason: "Not a valid phone number" };
+      }
+      if (res.status === 503) {
+        return { status: "unavailable" as const, reason: "WhatsApp bridge offline" };
+      }
+      if (!res.ok) {
+        return { status: "unavailable" as const, reason: `Bridge error ${res.status}` };
+      }
+      const data = (await res.json()) as { ok?: boolean; exists?: boolean };
+      if (data.exists) return { status: "valid" as const, reason: "On WhatsApp" };
+      return { status: "invalid" as const, reason: "No WhatsApp account on this number" };
+    } catch {
+      return { status: "unavailable" as const, reason: "Could not reach WhatsApp check" };
+    }
+  },
+});
+
+/**
+ * Queue-lag thresholds for the admin pin. The digests are one message per
+ * distributor per 3-hour window — if the pending queue exceeds these, the
+ * next window's digests cannot finish in time and it's time to scale.
+ * (500 is the bridge's hard shed-load cap; staying under ~40% of it keeps
+ * the 3-hour promise with the randomized 3–9s human-like gaps.)
+ */
+export const QUEUE_LAG_WARN = 50; // digests waiting → watch closely
+export const QUEUE_LAG_CRITICAL = 200; // window at risk → add a bridge
+
+/**
+ * Admin dashboard status: bridge reachability + the queue-lag verdict.
+ * Wraps bridgeHealth with an actionable status so the pin can say
+ * "ready", "lagging", or "not connected" in plain language.
+ */
+export const getBridgeStatus = action({
+  args: { adminPassword: v.string() },
+  handler: async (_ctx, args) => {
+    await requireAdminPassword(args.adminPassword);
+    const h = await bridgeHealthHandler();
+    let status: "ready" | "lagging" | "critical" | "not_connected" | "not_configured";
+    if (!h.configured) status = "not_configured";
+    else if (!h.paired) status = "not_connected";
+    else if (h.queue >= QUEUE_LAG_CRITICAL) status = "critical";
+    else if (h.queue >= QUEUE_LAG_WARN) status = "lagging";
+    else status = "ready";
+    return {
+      ...h,
+      status,
+      queueWarn: QUEUE_LAG_WARN,
+      queueCritical: QUEUE_LAG_CRITICAL,
+    };
+  },
+});

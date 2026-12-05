@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SUMASALES FAVICON — the ONE brand mark, tab-sized.
+  Identical design language to the opening boot splash and BrandMark:
+  bright emerald glass slab (radial top-left light, top sheen, polished
+  rim, diagonal window reflection) with the SAME chrome-gradient SS
+  glyphs (sky above / hard teal horizon / ground below). Geometry is
+  simplified from /logo.svg — no extrusion or specular layers — so the
+  identical mark stays crisp at 16px.
+-->
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <!-- Glass body: radial top-left light falling into deep emerald.
+         Same stops as BrandMark's glass body (28% 8% light source). -->
+    <radialGradient id="glass" cx="0.30" cy="0.10" r="1.25">
+      <stop offset="0"    stop-color="#6ee7b7"/>
+      <stop offset="0.30" stop-color="#34d399"/>
+      <stop offset="0.62" stop-color="#10b981"/>
+      <stop offset="1"    stop-color="#047857"/>
+    </radialGradient>
+    <!-- Top-glass sheen: real glass fades light, never cuts it off -->
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"    stop-color="#ffffff" stop-opacity="0.50"/>
+      <stop offset="0.40" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="0.75" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Bottom bounce light (glass picks up reflected ground light) -->
+    <linearGradient id="bounce" x1="0" y1="1" x2="0" y2="0.6">
+      <stop offset="0" stop-color="#d1fae5" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#d1fae5" stop-opacity="0"/>
+    </linearGradient>
+    <!-- THE chrome gradient: identical bands to BrandMark's CHROME_TEXT
+         and the boot splash's .s glyphs (46/52/58% horizon). -->
+    <linearGradient id="glyph" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"    stop-color="#ffffff"/>
+      <stop offset="0.30" stop-color="#f0fdfa"/>
+      <stop offset="0.46" stop-color="#5eead4"/>
+      <stop offset="0.52" stop-color="#0f766e"/>
+      <stop offset="0.58" stop-color="#134e4a"/>
+      <stop offset="0.80" stop-color="#99f6e4"/>
+      <stop offset="1"    stop-color="#ffffff"/>
+    </linearGradient>
+    <!-- Soft glass shadow so the SS floats above the slab -->
+    <filter id="depth" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#022c22" flood-opacity="0.5"/>
+    </filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <!-- Chunky S letterform: one stroke, round caps, reads at 16px -->
+    <path id="S" d="M 108 28 C 108 6 12 6 12 42 C 12 78 108 82 108 118 C 108 154 12 154 12 132"/>
+  </defs>
+
+  <!-- ══ GLASS SLAB ══ -->
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#glass)"/>
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#sheen)"/>
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#bounce)"/>
+
+  <!-- ══ DIAGONAL WINDOW REFLECTION ══ -->
+  <path d="M 8 170 C 8 96 70 8 152 8 L 226 8 C 138 76 104 162 124 250 L 8 250 Z" fill="#ffffff" opacity="0.16" filter="url(#soft)"/>
+  <path d="M 8 196 C 8 116 64 44 138 22 L 158 22 C 92 82 66 160 80 244 L 8 244 Z" fill="#ffffff" opacity="0.26"/>
+
+  <!-- ══ POLISHED GLASS RIM ══ -->
+  <rect x="18" y="18" width="476" height="476" rx="108" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="6"/>
+  <rect x="30" y="30" width="452" height="452" rx="98" fill="none" stroke="#065f46" stroke-opacity="0.35" stroke-width="8"/>
+
+  <!-- ══ THE SS — chrome glyphs, floating on the glass ══ -->
+  <g filter="url(#depth)">
+    <use href="#S" transform="translate(60,150) scale(1.36)"  fill="none" stroke="url(#glyph)" stroke-width="34" stroke-linecap="round"/>
+    <use href="#S" transform="translate(280,150) scale(1.36)" fill="none" stroke="url(#glyph)" stroke-width="34" stroke-linecap="round"/>
+  </g>
+</svg>

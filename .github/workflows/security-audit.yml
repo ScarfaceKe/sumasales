@@ -1,0 +1,28 @@
+name: security-audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Daily 03:00 UTC re-scan: catches CVEs disclosed after the last push.
+    - cron: "0 3 * * *"
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Regenerate lockfile snapshot
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Dependency vulnerability audit
+        # The prod dependency tree is what ships; dev-only advisories are noise.
+        run: npm audit --omit=dev --audit-level=high
