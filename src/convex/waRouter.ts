@@ -193,11 +193,27 @@ async function bridgeHealthHandler(): Promise<{
   paired: boolean;
   queue: number;
   dedupeSupported: boolean;
+  // WHY the bridge is not sending, in the admin's words — the /health payload
+  // (registered, sessionFiles, lastSessionError) carries enough to tell a
+  // logged-out session from an ephemeral disk from an unreachable service.
+  reason: string;
 }> {
   const bridgeUrl = process.env.WA_BRIDGE_URL;
   const sharedSecret = process.env.WA_SHARED_SECRET;
   if (!bridgeUrl || !sharedSecret) {
-    return { configured: false, paired: false, queue: 0, dedupeSupported: false };
+    const missing = [
+      !bridgeUrl ? "WA_BRIDGE_URL" : null,
+      !sharedSecret ? "WA_SHARED_SECRET" : null,
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    return {
+      configured: false,
+      paired: false,
+      queue: 0,
+      dedupeSupported: false,
+      reason: `${missing} not set on this Convex deployment — WhatsApp cannot send until they are`,
+    };
   }
   try {
     const controller = new AbortController();
@@ -208,27 +224,85 @@ async function bridgeHealthHandler(): Promise<{
     });
     clearTimeout(timeout);
     if (!res.ok) {
-      return { configured: true, paired: false, queue: 0, dedupeSupported: false };
+      // Render answers a suspended service with an HTML page, so the logs show
+      // nothing at all — name that state instead of sending the owner hunting.
+      const body = (await res.text()).slice(0, 400);
+      const suspended = /suspended/i.test(body);
+      return {
+        configured: true,
+        paired: false,
+        queue: 0,
+        dedupeSupported: false,
+        reason: suspended
+          ? `Render has suspended the bridge service (HTTP ${res.status}) — resume it in the Render dashboard`
+          : `the bridge answered /health with HTTP ${res.status} — check the Render service logs`,
+      };
     }
     const data = (await res.json()) as {
       paired?: boolean;
       queue?: number;
       sentKeys?: number;
+      registered?: boolean;
+      sessionFiles?: string[] | null;
+      lastSessionError?: string | null;
     };
     return {
       configured: true,
       paired: !!data.paired,
       queue: data.queue ?? 0,
       dedupeSupported: typeof data.sentKeys === "number",
+      reason: data.paired ? "connected and sending" : unpairedReason(data),
     };
-  } catch {
-    return { configured: true, paired: false, queue: 0, dedupeSupported: false };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    return {
+      configured: true,
+      paired: false,
+      queue: 0,
+      dedupeSupported: false,
+      reason: `could not reach the bridge (${error}) — is the Render worker running?`,
+    };
   }
+}
+
+/**
+ * Plain-language diagnosis for a reachable bridge that is not paired. Order
+ * matters: a known session error is the most specific, then a logged-out
+ * session, then an empty/unreadable session dir (the ephemeral-disk trap),
+ * then the generic "socket not up yet".
+ */
+function unpairedReason(data: {
+  registered?: boolean;
+  sessionFiles?: string[] | null;
+  lastSessionError?: string | null;
+}): string {
+  if (data.lastSessionError) {
+    return `the bridge cannot read its session directory (${data.lastSessionError})`;
+  }
+  if (data.registered === false) {
+    return "the stored WhatsApp session is logged out — the bridge needs to be re-paired";
+  }
+  if (data.sessionFiles === null || (Array.isArray(data.sessionFiles) && data.sessionFiles.length === 0)) {
+    return "no session on disk — WA_SESSION_DIR is empty or unreadable (ephemeral storage wipes it on every deploy)";
+  }
+  return "the bridge is reachable but its WhatsApp socket is not connected";
 }
 
 export const bridgeHealth = action({
   args: {},
-  handler: async (_ctx) => bridgeHealthHandler(),
+  handler: async (_ctx) => {
+    // PUBLIC (no auth): naming the missing env var or the suspended host is
+    // operational detail, so the diagnosis stays behind the admin password in
+    // getBridgeStatus. Anonymous callers get reachability only — listing the
+    // fields explicitly means a new one never leaks by default.
+    const health = await bridgeHealthHandler();
+    return {
+      configured: health.configured,
+      paired: health.paired,
+      queue: health.queue,
+      dedupeSupported: health.dedupeSupported,
+    };
+  },
 });
 
 /**
@@ -317,5 +391,91 @@ export const getBridgeStatus = action({
       queueWarn: QUEUE_LAG_WARN,
       queueCritical: QUEUE_LAG_CRITICAL,
     };
+  },
+});
+
+/**
+ * PAIRING QR FOR THE ADMIN PANEL — password-gated, secret stays server-side.
+ *
+ * The bridge's /qr is header-guarded, and a browser tab cannot send headers,
+ * so the panel asks this action instead: it fetches the PNG with
+ * X-WA-Secret and hands back a data URL. The shared secret never reaches the
+ * browser (no query string, no history entry).
+ *
+ * A logged-out session holds no QR in memory, so a 404 triggers POST
+ * /reconnect — the bridge's documented way to mint a fresh QR in seconds
+ * (a no-op answer when the session is still fine). Two QRs are never shown:
+ * the one fetched here replaces any earlier one on screen.
+ */
+export const getPairingQr = action({
+  args: { adminPassword: v.string() },
+  handler: async (
+    _ctx,
+    args,
+  ): Promise<
+    | { status: "qr"; dataUrl: string }
+    | { status: "error" | "not_configured"; error: string }
+  > => {
+    await requireAdminPassword(args.adminPassword);
+    const bridgeUrl = process.env.WA_BRIDGE_URL?.replace(/\/$/, "");
+    const sharedSecret = process.env.WA_SHARED_SECRET;
+    if (!bridgeUrl || !sharedSecret) {
+      return {
+        status: "not_configured",
+        error: "WA_BRIDGE_URL / WA_SHARED_SECRET are not set on this deployment",
+      };
+    }
+
+    const call = async (pathname: string, method = "GET") => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8_000);
+      try {
+        const res = await fetch(`${bridgeUrl}${pathname}`, {
+          method,
+          headers: { "X-WA-Secret": sharedSecret },
+          signal: controller.signal,
+        });
+        const isPng = (res.headers.get("content-type") ?? "").includes("image/png");
+        const png = isPng ? Buffer.from(await res.arrayBuffer()) : null;
+        if (!isPng) await res.text(); // drain so the socket is reusable
+        return { status: res.status, png };
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
+    try {
+      let qr = await call("/qr");
+      if (qr.status === 404) {
+        const reconnect = await call("/reconnect", "POST");
+        if (reconnect.status >= 400) {
+          return {
+            status: "error",
+            error: `the bridge refused to reconnect (HTTP ${reconnect.status})`,
+          };
+        }
+        // The QR prints on the bridge a moment after the socket starts.
+        for (let attempt = 0; attempt < 6 && !qr.png; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+          qr = await call("/qr");
+        }
+      }
+      if (qr.png) {
+        return {
+          status: "qr",
+          dataUrl: `data:image/png;base64,${qr.png.toString("base64")}`,
+        };
+      }
+      return {
+        status: "error",
+        error:
+          qr.status === 404
+            ? "the bridge produced no QR — the number may already be paired; tap Refresh"
+            : `the bridge answered /qr with HTTP ${qr.status}`,
+      };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      return { status: "error", error: `could not reach the bridge (${error})` };
+    }
   },
 });

@@ -33,10 +33,15 @@ export const _notifyOwnerOfJoin = internalAction({
     storeUrl: v.string(),
   },
   handler: async (ctx, args) => {
-    const to = process.env.ALERT_WHATSAPP_NUMBER;
+    // ONE owner number: OWNER_WHATSAPP wins everywhere (health paging,
+    // payments, this join ping); ALERT_WHATSAPP_NUMBER is only the older
+    // fallback name, never an override. The owner sets one number and every
+    // owner-facing WhatsApp reaches it.
+    const to =
+      process.env.OWNER_WHATSAPP ?? process.env.ALERT_WHATSAPP_NUMBER;
     if (!to) {
       console.log(
-        `[join] new distributor: ${args.username} (${args.whatsappNumber}) — ALERT_WHATSAPP_NUMBER not set, panel alert only`,
+        `[join] new distributor: ${args.username} (${args.whatsappNumber}) — neither ALERT_WHATSAPP_NUMBER nor OWNER_WHATSAPP is set, panel alert only`,
       );
       return { sent: false };
     }

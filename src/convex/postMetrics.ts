@@ -618,7 +618,7 @@ export const platformWhatsapp = query({
   handler: async () => {
     const digits = resolveWhatsappDigits(
       process.env.SALES_WHATSAPP_NUMBER ?? null,
-      process.env.ALERT_WHATSAPP_NUMBER ?? null,
+      process.env.OWNER_WHATSAPP ?? process.env.ALERT_WHATSAPP_NUMBER ?? null,
     );
     return {
       digits,

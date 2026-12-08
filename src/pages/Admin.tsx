@@ -603,6 +603,9 @@ type BridgeStatus = {
   status: "ready" | "lagging" | "critical" | "not_connected" | "not_configured";
   queueWarn: number;
   queueCritical: number;
+  // WHY it is down, in plain language — so the owner never has to read
+  // Render logs to work out what stopped sending.
+  reason?: string;
   // ONE-MESSAGE GUARD: the bridge remembers which messages it already
   // DELIVERED (per number + window), so a retry cannot arrive as a second
   // good morning. An older bridge reports no ledger.
@@ -613,11 +616,41 @@ function ScalePulsePin({
   pulse,
   bridge,
   onRefreshBridge,
+  adminPassword,
 }: {
   pulse: ScalePulse;
   bridge: BridgeStatus | null;
   onRefreshBridge: () => void;
+  adminPassword?: string;
 }) {
+  // The QR is fetched by a password-gated Convex action (the bridge's /qr is
+  // header-guarded, and the shared secret must never reach the browser), so
+  // the panel only ever receives a data URL for the image below.
+  const getPairingQr = useAction(api.waRouter.getPairingQr);
+  const [pairing, setPairing] = useState<{
+    loading: boolean;
+    dataUrl: string | null;
+    message: string | null;
+  }>({ loading: false, dataUrl: null, message: null });
+
+  const showPairingQr = async () => {
+    if (!adminPassword) return;
+    setPairing({ loading: true, dataUrl: null, message: null });
+    try {
+      const r = await getPairingQr({ adminPassword });
+      setPairing({
+        loading: false,
+        dataUrl: r.status === "qr" ? r.dataUrl : null,
+        message: r.status === "qr" ? null : r.error,
+      });
+    } catch {
+      setPairing({
+        loading: false,
+        dataUrl: null,
+        message: "Could not reach the bridge from this deployment.",
+      });
+    }
+  };
   const bridgeLabel: Record<string, { text: string; cls: string }> = {
     ready: { text: "Baileys ready", cls: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30" },
     lagging: { text: "Queue filling", cls: "bg-amber-500/15 text-amber-600 border-amber-500/30" },
@@ -666,6 +699,50 @@ function ScalePulsePin({
           )}
         </div>
       </div>
+
+      {/* The badge alone left the owner stuck: "not paired" with no reason and
+          no way to re-pair except the Render logs. Show the bridge's own
+          diagnosis and its QR while it is down. */}
+      {bridge && (bridge.status === "not_connected" || bridge.status === "not_configured") && (
+        <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+          <p className="text-xs leading-relaxed text-foreground">
+            {bridge.reason ?? "The bridge is not accepting sends."}
+          </p>
+          {bridge.status === "not_configured" ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Set the missing variables in Convex → Settings → Environment Variables, then Refresh.
+            </p>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2 h-7 border-amber-500/40 text-amber-700"
+                disabled={!adminPassword || pairing.loading}
+                onClick={() => void showPairingQr()}
+              >
+                {pairing.loading ? "Fetching QR…" : pairing.dataUrl ? "New QR" : "Show pairing QR"}
+              </Button>
+              {pairing.dataUrl && (
+                <>
+                  <img
+                    src={pairing.dataUrl}
+                    alt="WhatsApp pairing QR code"
+                    className="mt-2 h-44 w-44 rounded-xl border border-amber-500/30 bg-white p-2"
+                  />
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    WhatsApp → Linked devices → Link a device. A QR expires in about a minute — tap
+                    New QR for a fresh one.
+                  </p>
+                </>
+              )}
+              {pairing.message && (
+                <p className="mt-1 text-[11px] text-muted-foreground">{pairing.message}</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Paid, Basic, Premium and trials are FOUR separate numbers on purpose.
           "Free / Trials 78 / 14" read like one broken figure; the owner asked
@@ -858,7 +935,14 @@ function AdminOverviewTab({ adminPassword }: { adminPassword?: string }) {
         </p>
       </div>
 
-      {scalePulse && <ScalePulsePin pulse={scalePulse} bridge={bridge} onRefreshBridge={refreshBridge} />}
+      {scalePulse && (
+        <ScalePulsePin
+          pulse={scalePulse}
+          bridge={bridge}
+          onRefreshBridge={refreshBridge}
+          adminPassword={adminPassword}
+        />
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {statCards.map((stat, i) => (

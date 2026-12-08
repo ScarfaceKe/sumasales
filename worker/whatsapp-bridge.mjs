@@ -32,7 +32,9 @@
  * ENDPOINTS (all secret-guarded except /health):
  *   GET  /health     — ok/paired/registered/queue/bucket + session diagnostics
  *   GET  /session    — session dir file list (names+sizes) for pairing triage
- *   GET  /qr         — latest pairing QR as PNG (replaces squinting at logs)
+ *   GET  /qr         — latest pairing QR as PNG (header-guarded; fetched by
+ *                      the admin panel through a password-gated Convex action,
+ *                      so the secret never travels in a URL)
  *   POST /reconnect  — drop dead socket + pending backoff, start fresh socket
  *                      NOW (mints a fresh QR immediately; no restart needed)
  *   POST /send       — send one text (queued, rate-limited, deduped)
@@ -252,7 +254,7 @@ async function startSocket() {
       console.log("\n══════════════════════════════════════════════════");
       console.log("📱 PAIR THE BRIDGE: WhatsApp → Settings → Linked");
       console.log("   devices → Link a device → scan the QR below,");
-      console.log("   or open /qr in a browser to see it larger.");
+      console.log("   or use the admin panel's Scale Pulse pin → Show pairing QR.");
       console.log("══════════════════════════════════════════════════\n");
       try {
         const { default: qrcodeTerminal } = await import("qrcode-terminal");
@@ -337,7 +339,9 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/qr", async (req, res) => {
-  // Convenience: render the pairing QR as PNG in a browser (secret-guarded).
+  // Convenience: render the pairing QR as PNG for the admin panel, which
+  // fetches this server-side with the X-WA-Secret header. Header-only on
+  // purpose: the secret must never end up in a browser URL, history or log.
   if (!SECRET || req.header("x-wa-secret") !== SECRET) {
     return res.status(401).send("unauthorized");
   }
@@ -412,7 +416,7 @@ app.post("/reconnect", authGuard, async (_req, res) => {
     if (!started) {
       return res.status(500).json({ ok: false, error: lastSessionError || "socket failed to start" });
     }
-    return res.json({ ok: true, note: "fresh QR incoming — it appears in the logs and at /qr within seconds" });
+    return res.json({ ok: true, note: "fresh QR incoming — it appears in the logs within seconds and in the admin panel's pairing card" });
   } finally {
     reconnectInFlight = false;
   }

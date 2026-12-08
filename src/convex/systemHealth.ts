@@ -138,9 +138,13 @@ export const cronWatchdog = internalAction({
       });
       alertsRaised++;
 
-      if (shouldPageWhatsApp(a.component, a) && process.env.OWNER_WHATSAPP) {
+      // OWNER_WHATSAPP is the owner line everywhere; ALERT_WHATSAPP_NUMBER is
+      // only the older fallback name.
+      const ownerNumber =
+        process.env.OWNER_WHATSAPP ?? process.env.ALERT_WHATSAPP_NUMBER;
+      if (shouldPageWhatsApp(a.component, a) && ownerNumber) {
         const res = await ctx.runAction(internal.waRouter.sendWhatsApp, {
-          to: process.env.OWNER_WHATSAPP,
+          to: ownerNumber,
           body: `🚨 SumaSales alert: ${title}. Last status: ${a.lastResult}. Check the admin panel.`,
         });
         if (res.ok) pagesSent++;
