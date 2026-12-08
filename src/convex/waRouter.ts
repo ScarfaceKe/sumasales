@@ -223,22 +223,26 @@ async function bridgeHealthHandler(): Promise<{
       signal: controller.signal,
     });
     clearTimeout(timeout);
+    const host = new URL(bridgeUrl).host;
+    const body = await res.text();
     if (!res.ok) {
       // Render answers a suspended service with an HTML page, so the logs show
       // nothing at all — name that state instead of sending the owner hunting.
-      const body = (await res.text()).slice(0, 400);
-      const suspended = /suspended/i.test(body);
       return {
         configured: true,
         paired: false,
         queue: 0,
         dedupeSupported: false,
-        reason: suspended
+        reason: /suspended/i.test(body.slice(0, 400))
           ? `Render has suspended the bridge service (HTTP ${res.status}) — resume it in the Render dashboard`
-          : `the bridge answered /health with HTTP ${res.status} — check the Render service logs`,
+          : res.status === 404
+            ? `WA_BRIDGE_URL points at ${host}, which has no /health — that service is not the bridge`
+            : `the bridge answered /health with HTTP ${res.status} — check the Render service logs`,
       };
     }
-    const data = (await res.json()) as {
+    // A 200 that is not the bridge's JSON means the URL is a different app —
+    // saying "unreachable" there sends the owner looking at the wrong thing.
+    let data: {
       paired?: boolean;
       queue?: number;
       sentKeys?: number;
@@ -246,6 +250,17 @@ async function bridgeHealthHandler(): Promise<{
       sessionFiles?: string[] | null;
       lastSessionError?: string | null;
     };
+    try {
+      data = JSON.parse(body);
+    } catch {
+      return {
+        configured: true,
+        paired: false,
+        queue: 0,
+        dedupeSupported: false,
+        reason: `${host} answered with a web page instead of the bridge's JSON — WA_BRIDGE_URL points at the wrong app`,
+      };
+    }
     return {
       configured: true,
       paired: !!data.paired,
