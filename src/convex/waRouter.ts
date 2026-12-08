@@ -399,6 +399,14 @@ export const getBridgeStatus = action({
   handler: async (_ctx, args) => {
     await requireAdminPassword(args.adminPassword);
     const h = await bridgeHealthHandler();
+    // Which service Convex is actually calling. A suspended Render page says
+    // nothing about whether that host is the bridge at all.
+    let bridgeHost: string | null = null;
+    try {
+      bridgeHost = new URL(process.env.WA_BRIDGE_URL ?? "").host;
+    } catch {
+      // unset or malformed — already covered by the reason above
+    }
     let status: "ready" | "lagging" | "critical" | "not_connected" | "not_configured";
     if (!h.configured) status = "not_configured";
     else if (!h.paired) status = "not_connected";
@@ -410,6 +418,7 @@ export const getBridgeStatus = action({
       status,
       queueWarn: QUEUE_LAG_WARN,
       queueCritical: QUEUE_LAG_CRITICAL,
+      bridgeHost,
     };
   },
 });

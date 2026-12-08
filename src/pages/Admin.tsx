@@ -606,6 +606,9 @@ type BridgeStatus = {
   // WHY it is down, in plain language — so the owner never has to read
   // Render logs to work out what stopped sending.
   reason?: string;
+  // The host from WA_BRIDGE_URL — the service Convex is actually calling, so
+  // a suspended page can be traced to that host instead of guessed at.
+  bridgeHost?: string | null;
   // ONE-MESSAGE GUARD: the bridge remembers which messages it already
   // DELIVERED (per number + window), so a retry cannot arrive as a second
   // good morning. An older bridge reports no ledger.
@@ -708,6 +711,11 @@ function ScalePulsePin({
           <p className="text-xs leading-relaxed text-foreground">
             {bridge.reason ?? "The bridge is not accepting sends."}
           </p>
+          {bridge.bridgeHost && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Convex calls <span className="font-mono">{bridge.bridgeHost}</span>
+            </p>
+          )}
           {bridge.status === "not_configured" ? (
             <p className="mt-1 text-[11px] text-muted-foreground">
               Set the missing variables in Convex → Settings → Environment Variables, then Refresh.
