@@ -233,7 +233,7 @@ async function bridgeHealthHandler(): Promise<{
         paired: false,
         queue: 0,
         dedupeSupported: false,
-        reason: /suspended/i.test(body.slice(0, 400))
+        reason: isSuspendedPage(body)
           ? `Render has suspended the bridge service (HTTP ${res.status}) — resume it in the Render dashboard`
           : res.status === 404
             ? `WA_BRIDGE_URL points at ${host}, which has no /health — that service is not the bridge`
@@ -278,6 +278,11 @@ async function bridgeHealthHandler(): Promise<{
       reason: `could not reach the bridge (${error}) — is the Render worker running?`,
     };
   }
+}
+
+/** Render answers a suspended service with an HTML page, not the app. */
+function isSuspendedPage(body: string): boolean {
+  return /suspended/i.test(body.slice(0, 400));
 }
 
 /**
@@ -441,6 +446,7 @@ export const getPairingQr = action({
       };
     }
 
+    const host = new URL(bridgeUrl).host;
     const call = async (pathname: string, method = "GET") => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 8_000);
@@ -450,10 +456,10 @@ export const getPairingQr = action({
           headers: { "X-WA-Secret": sharedSecret },
           signal: controller.signal,
         });
-        const isPng = (res.headers.get("content-type") ?? "").includes("image/png");
-        const png = isPng ? Buffer.from(await res.arrayBuffer()) : null;
-        if (!isPng) await res.text(); // drain so the socket is reusable
-        return { status: res.status, png };
+        if ((res.headers.get("content-type") ?? "").includes("image/png")) {
+          return { status: res.status, png: Buffer.from(await res.arrayBuffer()), text: "" };
+        }
+        return { status: res.status, png: null, text: await res.text() };
       } finally {
         clearTimeout(timeout);
       }
@@ -461,6 +467,31 @@ export const getPairingQr = action({
 
     try {
       let qr = await call("/qr");
+      // Same wrong-host diagnosis as the health probe: only the bridge answers
+      // a QR-less /qr with "No QR pending…" (worker/whatsapp-bridge.mjs). A
+      // foreign 404, a suspended page or a web page in place of the image all
+      // mean WA_BRIDGE_URL points somewhere that will never pair.
+      if (isSuspendedPage(qr.text)) {
+        return {
+          status: "error",
+          error: `Render has suspended the bridge service (HTTP ${qr.status}) — resume it in the Render dashboard`,
+        };
+      }
+      if (qr.status === 404 && !/no qr/i.test(qr.text)) {
+        return { status: "error", error: `${host} has no /qr — that service is not the bridge` };
+      }
+      if (qr.status === 401) {
+        return {
+          status: "error",
+          error: "the bridge rejected WA_SHARED_SECRET — the Convex and Render values must match",
+        };
+      }
+      if (!qr.png && qr.status === 200) {
+        return {
+          status: "error",
+          error: `${host} answered /qr with a web page instead of a QR image — WA_BRIDGE_URL points at the wrong app`,
+        };
+      }
       if (qr.status === 404) {
         const reconnect = await call("/reconnect", "POST");
         if (reconnect.status >= 400) {
