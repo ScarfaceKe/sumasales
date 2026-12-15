@@ -25,37 +25,6 @@ function buildWelcomeMessage(username: string): string {
  * Owner-side join ping: one WhatsApp to ALERT_WHATSAPP_NUMBER when a new
  * distributor completes setup. Best-effort and silent when unconfigured.
  */
-/**
- * Recipients for the one-time comeback broadcast (see waRouter.
- * sendComebackBroadcast). Plain internal query: every real distributor with
- * a saved WhatsApp number, the owner/admin excluded. Convex env is not
- * readable from a query, so the owner number is passed in by the CLI caller.
- */
-export const _listComebackRecipients = internalQuery({
-  args: { ownerNumber: v.string() },
-  handler: async (ctx, args) => {
-    const ownerDigits = args.ownerNumber.replace(/[^0-9]/g, "");
-    const users = await ctx.db.query("users").order("asc").take(1000);
-    const recipients: { userId: string; displayName: string; to: string; plan: string }[] = [];
-    for (const user of users) {
-      if (user.isAnonymous || user.role === "admin") continue;
-      const phone = (user.whatsappNumber ?? "").trim();
-      if (!phone) continue;
-      if (ownerDigits && phone.replace(/[^0-9]/g, "").endsWith(ownerDigits.slice(-9))) continue;
-      const rawName = (user.username ?? user.name ?? "").trim();
-      const first = rawName.split(/\s+/)[0] ?? "";
-      const displayName = first ? first.charAt(0).toUpperCase() + first.slice(1) : "there";
-      recipients.push({
-        userId: user._id,
-        displayName,
-        to: phone,
-        plan: user.innerCircle?.active ? "inner_circle" : (user.subscriptionPlan ?? "unknown"),
-      });
-    }
-    return recipients;
-  },
-});
-
 export const _notifyOwnerOfJoin = internalAction({
   args: {
     userId: v.id("users"),
