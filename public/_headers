@@ -2,6 +2,11 @@
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+  # No unknown inline scripts: this stops the "Powered by Netlify" badge that
+  # Netlify injects into free-plan sites. The 3 hashes are the inline scripts
+  # in index.html (www redirect, clickjack bust, theme). If you edit one of
+  # them, recompute its sha256 hash or the browser will block it.
+  Content-Security-Policy: script-src 'self' 'sha256-YSU9zIpfub0DqQaTUtZzRnlJtsTvOTPu0FVa0JnfOBQ=' 'sha256-pjqJvIPx9HLCYdSVjAQ6DGht+WIEupbx/AJyVTAZHFY=' 'sha256-COIcUyR46r3YCImwAe35714+PPnN3F7Dq31WPqYheNg='
 
 # Favicon/PNG icons: browsers cache these extremely aggressively, and iOS
 # home-screen icons have no reload path. Bump content-version on icon churn
