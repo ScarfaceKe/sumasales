@@ -534,3 +534,56 @@ export const getPairingQr = action({
     }
   },
 });
+
+/**
+ * ONE-TIME COMEBACK BROADCAST (15 Dec 2026 downtime recovery).
+ *
+ * The bridge outage is over and every opted-in distributor with a saved
+ * WhatsApp number gets ONE personalised message: we are back, and upgrade
+ * now to keep the agent running without interruption. Sends go through the
+ * normal sendWhatsApp lane (bridge queue, human-like gaps, quiet hours)
+ * with a fixed kind, so the bridge idempotency ledger makes a repeat run
+ * a no-op for anyone already reached. Internal only: the CLI (owner)
+ * invokes it; it is never exposed to the browser.
+ */
+function buildComebackMessage(displayName: string): string {
+  return (
+    `*We're back \u2014 like we never left.* \ud83d\udcaa\n\n` +
+    `Hello ${displayName}! \ud83d\udc4b\n\n` +
+    `SumaSales hit a short technical glitch and went quiet for a while. That is behind us now \u2014 the system is fixed, fully online, and your AI agent is active again: posting for you, replying to your customers, and sending your leads straight to this WhatsApp.\n\n` +
+    `But hear this: while we were down, your customers did not stop buying \u2014 they bought from someone else. Do not give them another reason to.\n\n` +
+    `Keep your agent working for you without interruption. Upgrade today:\n` +
+    `\ud83d\udcf1 Basic \u2014 KES 999/month\n` +
+    `\ud83c\udfac Premium \u2014 KES 2,999/month (every platform, Reels, stories and full AI customer replies)\n\n` +
+    `Reply to this message and we will upgrade you right away \u2014 or log in at sumasales.co.ke and tap Upgrade.\n\n` +
+    `Thank you for staying with us. Now let\u2019s sell. \ud83d\ude80\n` +
+    `_BRIGHTER LIFE, BETTER FUTURE_` 
+  );
+}
+
+export const sendComebackBroadcast = internalAction({
+  args: { dryRun: v.boolean() },
+  handler: async (ctx, args) => {
+    const recipients: { userId: string; displayName: string; to: string; plan: string }[] =
+      await ctx.runQuery(internal.users._listComebackRecipients, {
+        ownerNumber: process.env.OWNER_WHATSAPP ?? "",
+      });
+    const byPlan: Record<string, number> = {};
+    for (const r of recipients) byPlan[r.plan] = (byPlan[r.plan] ?? 0) + 1;
+    if (args.dryRun) {
+      return { dryRun: true, recipients: recipients.length, byPlan };
+    }
+    let scheduled = 0;
+    for (let i = 0; i < recipients.length; i++) {
+      const r = recipients[i];
+      await ctx.scheduler.runAfter(i * 2000, internal.waRouter.sendWhatsApp, {
+        to: r.to,
+        body: buildComebackMessage(r.displayName),
+        kind: "comeback_2026_12_15",
+        dedupeTag: r.userId,
+      });
+      scheduled++;
+    }
+    return { dryRun: false, scheduled, byPlan };
+  },
+});
