@@ -1,0 +1,4 @@
+/tiktok*.txt  /tiktok9wffoFZHipwxnTs5x0RWccW6xM9tjsTY.txt  200
+
+# Single-page app: any path without a real file falls back to index.html.
+/*  /index.html  200
