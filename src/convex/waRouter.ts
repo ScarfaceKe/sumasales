@@ -193,6 +193,11 @@ async function bridgeHealthHandler(): Promise<{
   paired: boolean;
   queue: number;
   dedupeSupported: boolean;
+  // True only when the DEPLOYED bridge is the new build that has /pair-code
+  // (its /health reports pairingCodePending). An older bridge simply has no
+  // such field — the admin panel then hides the phone-number option instead
+  // of showing a button that can never work.
+  pairingCodeSupported: boolean;
   // WHY the bridge is not sending, in the admin's words — the /health payload
   // (registered, sessionFiles, lastSessionError) carries enough to tell a
   // logged-out session from an ephemeral disk from an unreachable service.
@@ -212,6 +217,7 @@ async function bridgeHealthHandler(): Promise<{
       paired: false,
       queue: 0,
       dedupeSupported: false,
+      pairingCodeSupported: false,
       reason: `${missing} not set on this Convex deployment — WhatsApp cannot send until they are`,
     };
   }
@@ -233,6 +239,7 @@ async function bridgeHealthHandler(): Promise<{
         paired: false,
         queue: 0,
         dedupeSupported: false,
+        pairingCodeSupported: false,
         reason: isSuspendedPage(body)
           ? `Render has suspended the bridge service (HTTP ${res.status}) — resume it in the Render dashboard`
           : res.status === 404
@@ -246,6 +253,7 @@ async function bridgeHealthHandler(): Promise<{
       paired?: boolean;
       queue?: number;
       sentKeys?: number;
+      pairingCodePending?: boolean;
       registered?: boolean;
       sessionFiles?: string[] | null;
       lastSessionError?: string | null;
@@ -258,6 +266,7 @@ async function bridgeHealthHandler(): Promise<{
         paired: false,
         queue: 0,
         dedupeSupported: false,
+        pairingCodeSupported: false,
         reason: `${host} answered with a web page instead of the bridge's JSON — WA_BRIDGE_URL points at the wrong app`,
       };
     }
@@ -266,6 +275,7 @@ async function bridgeHealthHandler(): Promise<{
       paired: !!data.paired,
       queue: data.queue ?? 0,
       dedupeSupported: typeof data.sentKeys === "number",
+      pairingCodeSupported: typeof data.pairingCodePending === "boolean",
       reason: data.paired ? "connected and sending" : unpairedReason(data),
     };
   } catch (err) {
@@ -275,6 +285,7 @@ async function bridgeHealthHandler(): Promise<{
       paired: false,
       queue: 0,
       dedupeSupported: false,
+      pairingCodeSupported: false,
       reason: `could not reach the bridge (${error}) — is the Render worker running?`,
     };
   }
@@ -436,6 +447,110 @@ export const getBridgeStatus = action({
  * (a no-op answer when the session is still fine). Two QRs are never shown:
  * the one fetched here replaces any earlier one on screen.
  */
+function bridgeConfig() {
+  const bridgeUrl = process.env.WA_BRIDGE_URL?.replace(/\/$/, "");
+  const sharedSecret = process.env.WA_SHARED_SECRET;
+  if (!bridgeUrl || !sharedSecret) return null;
+  return { bridgeUrl, sharedSecret };
+}
+
+/**
+ * LINK BY PHONE NUMBER — the second way to pair (besides the QR scan).
+ *
+ * Password-gated like getPairingQr. The owner types the business WhatsApp
+ * number; this asks the bridge for an 8-character code (Baileys'
+ * requestPairingCode) and hands it to the panel, where the owner types it on
+ * the phone: WhatsApp → Linked devices → Link a device → "Link with phone
+ * number instead". No camera scan — so this works when the QR path fails
+ * (same phone for panel and WhatsApp, glare, a stale QR image).
+ *
+ * HONESTY: a 404 from the bridge means the OLD build is still deployed (it
+ * has no /pair-code at all). That is reported plainly as "redeploy the
+ * bridge" instead of a generic failure, so the owner knows the one fix.
+ */
+export const getPairingCode = action({
+  args: { adminPassword: v.string(), phone: v.string() },
+  handler: async (
+    _ctx,
+    args,
+  ): Promise<
+    | { status: "code"; code: string; formatted: string; phone: string }
+    | { status: "paired" }
+    | { status: "error" | "not_configured" | "not_supported"; error: string }
+  > => {
+    await requireAdminPassword(args.adminPassword);
+    const cfg = bridgeConfig();
+    if (!cfg) {
+      return {
+        status: "not_configured",
+        error: "WA_BRIDGE_URL / WA_SHARED_SECRET are not set on this deployment",
+      };
+    }
+    const phone = args.phone.replace(/[^0-9]/g, "");
+    const intl = !phone
+      ? ""
+      : phone.startsWith("0")
+        ? `254${phone.slice(1)}`
+        : phone.startsWith("7") || phone.startsWith("1")
+          ? `254${phone}`
+          : phone;
+    if (intl.length < 10 || intl.length > 15) {
+      return {
+        status: "error",
+        error: "Type the full WhatsApp number, e.g. 0712345678 or 254712345678.",
+      };
+    }
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      const res = await fetch(`${cfg.bridgeUrl}/pair-code`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-WA-Secret": cfg.sharedSecret },
+        body: JSON.stringify({ phone: intl }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.status === 404) {
+        return {
+          status: "not_supported",
+          error:
+            "This bridge does not have phone-number linking yet. Deploy the latest worker/whatsapp-bridge.mjs on Render (Manual Deploy → Deploy latest commit), then press the button again.",
+        };
+      }
+      if (res.status === 401) {
+        return {
+          status: "error",
+          error: "the bridge rejected WA_SHARED_SECRET — the Convex and Render values must match",
+        };
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        paired?: boolean;
+        code?: string;
+        formatted?: string;
+        phone?: string;
+        error?: string;
+      };
+      if (res.ok && data.paired) return { status: "paired" };
+      if (res.ok && data.ok && data.code) {
+        return {
+          status: "code",
+          code: data.code,
+          formatted: data.formatted ?? data.code,
+          phone: data.phone ?? intl,
+        };
+      }
+      return {
+        status: "error",
+        error: data.error ?? `the bridge answered /pair-code with HTTP ${res.status}`,
+      };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      return { status: "error", error: `could not reach the bridge (${error})` };
+    }
+  },
+});
+
 export const getPairingQr = action({
   args: { adminPassword: v.string() },
   handler: async (

@@ -613,6 +613,10 @@ type BridgeStatus = {
   // DELIVERED (per number + window), so a retry cannot arrive as a second
   // good morning. An older bridge reports no ledger.
   dedupeSupported?: boolean;
+  // PHONE-NUMBER LINKING: true only when the deployed bridge is the new
+  // build (its /health reports pairingCodePending). The panel hides the
+  // phone option on an older bridge instead of showing a dead button.
+  pairingCodeSupported?: boolean;
 };
 
 function ScalePulsePin({
@@ -630,11 +634,45 @@ function ScalePulsePin({
   // header-guarded, and the shared secret must never reach the browser), so
   // the panel only ever receives a data URL for the image below.
   const getPairingQr = useAction(api.waRouter.getPairingQr);
+  const getPairingCode = useAction(api.waRouter.getPairingCode);
   const [pairing, setPairing] = useState<{
     loading: boolean;
     dataUrl: string | null;
     message: string | null;
   }>({ loading: false, dataUrl: null, message: null });
+  // Link by phone number: the owner types the business WhatsApp number, the
+  // bridge returns an 8-character code, and the owner types that code on the
+  // phone (WhatsApp → Linked devices → Link a device → Link with phone
+  // number). No camera scan — the fallback when the QR will not link.
+  const [linkPhone, setLinkPhone] = useState("");
+  const [codeState, setCodeState] = useState<{
+    loading: boolean;
+    code: string | null;
+    phone: string | null;
+    message: string | null;
+  }>({ loading: false, code: null, phone: null, message: null });
+
+  const showPairingCode = async () => {
+    if (!adminPassword || codeState.loading) return;
+    const phone = linkPhone.trim();
+    if (!phone) {
+      setCodeState({ loading: false, code: null, phone: null, message: "Type your WhatsApp number first." });
+      return;
+    }
+    setCodeState({ loading: true, code: null, phone: null, message: null });
+    try {
+      const r = await getPairingCode({ adminPassword, phone });
+      if (r.status === "code") {
+        setCodeState({ loading: false, code: r.formatted, phone: r.phone, message: null });
+      } else if (r.status === "paired") {
+        setCodeState({ loading: false, code: null, phone: null, message: "The bridge is already connected. Tap Refresh above." });
+      } else {
+        setCodeState({ loading: false, code: null, phone: null, message: r.error });
+      }
+    } catch {
+      setCodeState({ loading: false, code: null, phone: null, message: "Could not reach the bridge from this deployment." });
+    }
+  };
 
   const showPairingQr = async () => {
     if (!adminPassword) return;
@@ -722,10 +760,11 @@ function ScalePulsePin({
             </p>
           ) : (
             <>
+              <p className="mt-2 text-[11px] font-semibold text-foreground">Link method 1 — QR code</p>
               <Button
                 size="sm"
                 variant="outline"
-                className="mt-2 h-7 border-amber-500/40 text-amber-700"
+                className="mt-1 h-7 border-amber-500/40 text-amber-700"
                 disabled={!adminPassword || pairing.loading}
                 onClick={() => void showPairingQr()}
               >
@@ -746,6 +785,48 @@ function ScalePulsePin({
               )}
               {pairing.message && (
                 <p className="mt-1 text-[11px] text-muted-foreground">{pairing.message}</p>
+              )}
+              <p className="mt-3 text-[11px] font-semibold text-foreground">Link method 2 — phone number (no scan)</p>
+              {bridge.pairingCodeSupported ? (
+                <>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <input
+                      value={linkPhone}
+                      onChange={(e) => setLinkPhone(e.target.value)}
+                      inputMode="tel"
+                      placeholder="0712345678"
+                      className="glass-input h-8 w-44 rounded-lg px-3 text-sm"
+                      aria-label="WhatsApp number to link"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 border-amber-500/40 text-amber-700"
+                      disabled={!adminPassword || codeState.loading}
+                      onClick={() => void showPairingCode()}
+                    >
+                      {codeState.loading ? "Getting code…" : "Get linking code"}
+                    </Button>
+                  </div>
+                  {codeState.code && (
+                    <div className="mt-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+                      <p className="text-[11px] text-muted-foreground">Type this code on the phone {codeState.phone ? `(${codeState.phone})` : ""}:</p>
+                      <p className="mt-1 font-mono text-2xl font-bold tracking-[0.2em] text-foreground">{codeState.code}</p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                        On that phone: WhatsApp → Linked devices → Link a device → Link with phone
+                        number instead → type the code. It works in a few minutes only.
+                      </p>
+                    </div>
+                  )}
+                  {codeState.message && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">{codeState.message}</p>
+                  )}
+                </>
+              ) : (
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Phone-number linking is not on the bridge yet. Deploy the latest code on Render
+                  (Manual Deploy → Deploy latest commit), then tap Refresh.
+                </p>
               )}
             </>
           )}

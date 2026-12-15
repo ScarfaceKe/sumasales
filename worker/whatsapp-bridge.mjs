@@ -37,6 +37,11 @@
  *                      so the secret never travels in a URL)
  *   POST /reconnect  — drop dead socket + pending backoff, start fresh socket
  *                      NOW (mints a fresh QR immediately; no restart needed)
+ *   POST /pair-code  — link by PHONE NUMBER instead of QR: {phone} → an 8-char
+ *                      code the owner types on their phone (WhatsApp → Linked
+ *                      devices → Link a device → "Link with phone number").
+ *                      Baileys' requestPairingCode; the code itself is only
+ *                      ever returned to the secret-guarded caller.
  *   POST /send       — send one text (queued, rate-limited, deduped)
  *   POST /send-batch — up to 50 {to,text} for digest fan-out
  *
@@ -80,6 +85,13 @@ let openSince = 0; // Date.now() when the socket last became open
 let restarting = false;
 let reconnectAttempt = 0; // reset on successful open
 let lastQr = null; // latest pairing QR (served at /qr)
+let lastQrAt = 0; // when that QR arrived — WhatsApp kills a QR after ~60s, so a
+// stale one must never be served again (scanning a dead QR links nothing,
+// which is exactly the "QR not linking" failure the owner hit).
+const QR_FRESH_MS = 50_000;
+let pairingCode = null; // live phone-number pairing code (never exposed on /health)
+let pairingCodePhone = null;
+let pairingCodeAt = 0;
 let reconnectTimer = null; // pending backoff timer (cleared by /reconnect)
 let reconnectInFlight = false; // /reconnect re-entrancy guard
 let authState = null; // last-loaded Baileys auth state (for /health diagnostics)
@@ -251,6 +263,7 @@ async function startSocket() {
 
     if (qr && !paired) {
       lastQr = qr;
+      lastQrAt = Date.now();
       console.log("\n══════════════════════════════════════════════════");
       console.log("📱 PAIR THE BRIDGE: WhatsApp → Settings → Linked");
       console.log("   devices → Link a device → scan the QR below,");
@@ -269,6 +282,10 @@ async function startSocket() {
       paired = true;
       reconnectAttempt = 0;
       lastQr = null;
+      lastQrAt = 0;
+      pairingCode = null;
+      pairingCodePhone = null;
+      pairingCodeAt = 0;
       console.log(`[wa-bridge] connected at ${new Date().toISOString()} — send queue active`);
     }
 
@@ -323,11 +340,19 @@ function sessionFileList() {
   }
 }
 
+function freshQr() {
+  if (!lastQr) return null;
+  if (Date.now() - lastQrAt > QR_FRESH_MS) return null; // expired — never serve a dead QR
+  return lastQr;
+}
+
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
     paired,
     registered: !!(authState?.creds?.registered),
+    qrPending: !!freshQr(),
+    pairingCodePending: !!pairingCode,
     queue: queue.length,
     sentKeys: sentKeys.size,
     bucket,
@@ -348,10 +373,15 @@ app.get("/qr", async (req, res) => {
   // The latest QR is re-requested by starting a fresh socket when none is
   // live; Baileys prints it via our connection handler. We serve the last
   // captured one from memory.
-  if (!lastQr) return res.status(404).send("No QR pending — already paired or starting up.");
+  // A QR lives only ~60s. Serving a stale one is worse than none: the phone
+  // camera accepts the scan and nothing happens — the "QR not linking" bug.
+  // Expired (or never minted) → 404, which is exactly what makes the admin
+  // panel call /reconnect and mint a fresh one.
+  const qr = freshQr();
+  if (!qr) return res.status(404).send("No fresh QR pending — already paired or starting up.");
   try {
     const { default: QRCode } = await import("qrcode");
-    const png = await QRCode.toBuffer(lastQr, { width: 480 });
+    const png = await QRCode.toBuffer(qr, { width: 480 });
     res.type("image/png").send(png);
   } catch {
     res.status(500).send("qrcode package not installed");
@@ -385,7 +415,7 @@ app.get("/session", authGuard, (_req, res) => {
     sessionDir: SESSION_DIR,
     files,
     lastSessionError,
-    qrPending: !!lastQr,
+    qrPending: !!freshQr(),
   });
 });
 
@@ -407,6 +437,10 @@ app.post("/reconnect", authGuard, async (_req, res) => {
     }
     restarting = false;
     lastQr = null; // never serve a stale QR after a manual reconnect
+    lastQrAt = 0;
+    pairingCode = null;
+    pairingCodePhone = null;
+    pairingCodeAt = 0;
     // Detach old socket listeners first so its close event can't schedule
     // another backoff reconnect behind our backs.
     try { sock?.ev?.removeAllListeners?.(); } catch {}
@@ -419,6 +453,47 @@ app.post("/reconnect", authGuard, async (_req, res) => {
     return res.json({ ok: true, note: "fresh QR incoming — it appears in the logs within seconds and in the admin panel's pairing card" });
   } finally {
     reconnectInFlight = false;
+  }
+});
+
+app.post("/pair-code", authGuard, async (req, res) => {
+  // LINK BY PHONE NUMBER — the alternative to scanning a QR. The owner types
+  // their business number here; Baileys asks WhatsApp for an 8-character code;
+  // the owner then types that code on the phone (WhatsApp → Linked devices →
+  // Link a device → "Link with phone number instead"). No camera scan needed,
+  // so this works even when the QR path fails (same phone, bright light, …).
+  //
+  // Secret-guarded like every other pairing call, and the code is returned
+  // ONLY in this response — never on the public /health.
+  if (paired) {
+    return res.json({ ok: true, paired: true, note: "already connected — no pairing code needed" });
+  }
+  const raw = String((req.body || {}).phone || "").replace(/[^0-9]/g, "");
+  // Kenya first (07… / 7… → 2547…), then the shared JID length sanity check.
+  const intl = !raw ? ""
+    : raw.startsWith("0") ? `254${raw.slice(1)}`
+    : raw.startsWith("7") || raw.startsWith("1") ? `254${raw}`
+    : raw;
+  if (intl.length < 10 || intl.length > 15) {
+    return res.status(400).json({ ok: false, error: "type the full WhatsApp number, e.g. 0712345678 or 254712345678" });
+  }
+  // Baileys emits a QR and waits on companion_hello either way; the pairing
+  // code rides the same socket. Wait briefly for a live socket if needed.
+  for (let i = 0; i < 10 && !sock; i++) await sleep(500);
+  if (!sock) {
+    return res.status(503).json({ ok: false, error: "bridge socket not ready yet — wait a few seconds and press the button again" });
+  }
+  try {
+    const code = await sock.requestPairingCode(intl);
+    const formatted = String(code).replace(/(.{4})(?=.)/g, "$1-");
+    pairingCode = code;
+    pairingCodePhone = intl;
+    pairingCodeAt = Date.now();
+    console.log(`[wa-bridge] pairing code issued for …${intl.slice(-4)} (expires in a few minutes)`);
+    return res.json({ ok: true, code, formatted, phone: intl });
+  } catch (err) {
+    console.error("[wa-bridge] /pair-code failed:", err?.message || err);
+    return res.status(502).json({ ok: false, error: "WhatsApp refused the pairing code — wait a minute and try again" });
   }
 });
 
